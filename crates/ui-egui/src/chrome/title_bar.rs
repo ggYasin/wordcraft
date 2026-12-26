@@ -33,15 +33,18 @@ use crate::WordApp;
 /// Fills the shell's title slot: the title bar, and what its title and Close report.
 pub(crate) fn show(ui: &mut Ui, _cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let title = if app.has_document() {
-        let state = if app.session.dirty {
+        let bound = app.services.bound_document;
+        let state = if bound.is_some() && !app.saves_in_flight.is_empty() {
+            tl!("Saving…")
+        } else if app.session.dirty || bound.is_some_and(|id| app.document_has_comment_drafts(id)) {
             tl!("Edited")
         } else if app.session.path.is_some() {
             tl!("Saved")
         } else {
             tl!("Not saved")
         };
-        Title::new(format!("{} — {state}", craft::i18n::file_name(&app.title_stem(), super::interface_direction())))
-            .action(tl!("Rename Document").to_string())
+        let title = Title::new(format!("{} — {state}", craft::i18n::file_name(&app.title_stem(), super::interface_direction())));
+        if bound.is_some() { title } else { title.action(tl!("Rename Document").to_string()) }
     } else {
         // No document open (#1129): the app's name alone.
         Title::new("WordCraft")

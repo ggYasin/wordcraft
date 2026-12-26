@@ -30,8 +30,9 @@ does not load fonts or settings saved by other visits. The file menu offers
 document information, Save, Print and Options. The host owns switching files
 and sharing. For consistent offline layout, a build may set
 `WORDCRAFT_WEB_FONT_FAMILIES` to a comma-separated list of extra document
-families present in the `CRAFT_FONTS_DIR` manifest. Include their notices in
-the distribution.
+families present in the `CRAFT_FONTS_DIR` manifest. The bound page lists
+the embedded document fonts in the ribbon without a system font scan.
+Include their notices in the distribution.
 
 Only the original document ID and original name may use the callback.
 Overlapping writes, Save As, exports and alternate documents cannot replace

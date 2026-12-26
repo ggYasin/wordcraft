@@ -278,6 +278,7 @@ impl WordApp {
                     | "file.new"
                     | "file.newFromTemplate"
                     | "file.recover"
+                    | "file.rename"
                     | "file.close"
                     | "file.closeDocument"
                     | "file.autosave"

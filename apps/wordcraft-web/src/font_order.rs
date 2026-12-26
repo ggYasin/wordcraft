@@ -1,9 +1,23 @@
-//! Order the bounded browser font candidate list before the app reads any font bytes, and limit what it loads.
+//! Populate the hosted font picker and order the bounded local font candidate list.
 
 use std::collections::BTreeSet;
 
+use craft::font_manager::{Catalog, Source};
 use wordcraft_engine::cmd::font::font_key;
 use wordcraft_fonts::UserFontError;
+
+/// The picker uses a different catalog from the document shaper. Browser builds
+/// cannot run a background scan, and the picker waits for one before it lists
+/// anything. Index the same bundled files in place and finish the first lookup.
+pub(crate) fn prepare_picker(catalog: &Catalog) {
+    let optional = wordcraft_fonts::CRAFT_FONTS.iter().map(|font| font.bytes);
+    for bytes in wordcraft_fonts::bundled().iter().copied().chain(optional) {
+        if let Err(error) = catalog.add_static(bytes, Source::Bundled) {
+            log::warn!("could not index a bundled font for the picker: {error}");
+        }
+    }
+    drop(catalog.listed_families());
+}
 
 /// Most local font candidates inspected, including entries we skip.
 const MAX_SYSTEM_FONTS_TRIED: u32 = 4000;
@@ -56,6 +70,20 @@ impl FontBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosted_picker_is_ready_without_a_system_scan() {
+        let catalog = Catalog::of_files(Vec::new());
+        prepare_picker(&catalog);
+        assert!(catalog.is_ready());
+        let families = catalog.listed_families();
+        for name in ["Source Serif 4", "Source Sans 3", "Inter"] {
+            assert!(families.iter().any(|family| family == name), "{name} missing from the picker");
+        }
+        for font in wordcraft_fonts::CRAFT_FONTS {
+            assert!(catalog.faces().iter().any(|face| face.family == font.family), "{} missing from the picker", font.family);
+        }
+    }
 
     #[test]
     fn requested_web_font_families_keep_all_styles_before_other_families() {

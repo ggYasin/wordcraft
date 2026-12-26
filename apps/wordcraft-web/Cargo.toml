@@ -18,7 +18,7 @@ wordcraft-engine = { workspace = true }
 wordcraft-ui-egui = { workspace = true }
 # The Craft libraries through the facade (storytold/craft-libs): the host messages and bridge, the page command API,
 # browser files, clipboard and appearance, print, settings and the UI shell.
-craft = { workspace = true, features = ["web-api", "web-host", "platform-browser", "platform-appearance", "platform-clipboard", "automation", "print", "settings", "ui", "window"] }
+craft = { workspace = true, features = ["web-api", "web-host", "platform-browser", "platform-appearance", "platform-clipboard", "automation", "font-manager", "print", "settings", "ui", "window"] }
 egui = { workspace = true }
 log = { workspace = true }
 serde_json = { workspace = true }

@@ -2933,7 +2933,7 @@ fn bound_save_rejects_copies_overlapping_writes_and_other_documents() {
     a.run("text.insert", json!({"text":"more"})).unwrap();
     a.run("file.save", json!({})).unwrap();
     a.settle_saves();
-    for id in ["file.new", "file.open", "file.close", "file.autosave", "file.encrypt"] {
+    for id in ["file.new", "file.open", "file.close", "file.rename", "file.autosave", "file.encrypt"] {
         assert!(!a.command_enabled(id));
         assert!(a.run(id, json!({})).is_err());
         assert!(a.execute(id, json!({})).is_err());
@@ -2944,6 +2944,22 @@ fn bound_save_rejects_copies_overlapping_writes_and_other_documents() {
     a.session.path = Some("Document.docx".into());
     assert!(a.run("file.save", json!({})).is_err());
     assert_eq!(got.borrow().len(), 2);
+}
+
+#[test]
+fn bound_save_acknowledgement_does_not_clear_later_typing() {
+    let (mut a, _) = host_app(false);
+    host_open(&mut a, "Document.docx");
+    let id = a.session.document_id();
+    a.services.bound_document = Some(id);
+    a.run("file.save", json!({})).unwrap();
+    assert!(a.document_unsaved_by_id(id));
+    a.run("text.insert", json!({"text":"later"})).unwrap();
+    a.settle_saves();
+    assert!(a.document_unsaved_by_id(id));
+    a.run("file.save", json!({})).unwrap();
+    a.settle_saves();
+    assert!(!a.document_unsaved_by_id(id));
 }
 
 #[test]

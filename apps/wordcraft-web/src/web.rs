@@ -74,8 +74,10 @@ pub fn start() {
                         log::info!("wordcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                     }
                     let ctx = cc.egui_ctx.clone();
-                    // Fonts the user added on an earlier visit (#582); the app notices them arrive.
-                    if !bound {
+                    if bound {
+                        crate::font_order::prepare_picker(craft::font_manager::Catalog::global());
+                    } else {
+                        // Fonts the user added on an earlier visit (#582); the app notices them arrive.
                         font_store::load_all(ctx.clone());
                     }
 
