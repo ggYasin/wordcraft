@@ -314,6 +314,12 @@ impl WordApp {
         self.session.document_id().hash(&mut h);
         self.session.doc.core.title.hash(&mut h);
         self.session.dirty.hash(&mut h);
+        // A hosted save can finish without another document edit. Losing
+        // the pending ticket must also invalidate the cached title.
+        if let Some(id) = self.services.bound_document {
+            self.saves_in_flight.is_empty().hash(&mut h);
+            self.document_has_comment_drafts(id).hash(&mut h);
+        }
         self.session.path.hash(&mut h);
         self.session.file_name.hash(&mut h);
         self.session.md_source.is_some().hash(&mut h);

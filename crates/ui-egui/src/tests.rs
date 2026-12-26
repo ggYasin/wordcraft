@@ -2958,8 +2958,10 @@ fn bound_save_acknowledgement_does_not_clear_later_typing() {
     a.settle_saves();
     assert!(a.document_unsaved_by_id(id));
     a.run("file.save", json!({})).unwrap();
+    let pending_title = a.title_bar_slot_version();
     a.settle_saves();
     assert!(!a.document_unsaved_by_id(id));
+    assert_ne!(a.title_bar_slot_version(), pending_title);
 }
 
 #[test]
