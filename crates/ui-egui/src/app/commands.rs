@@ -44,6 +44,7 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        self.check_bound_command(id, &params)?;
         if id == "file.close"
             && let Some(result) = self.raise_closing()
         {
@@ -268,7 +269,63 @@ impl WordApp {
         }
     }
 
+    /// Keep buttons, menu commands, shortcuts and the page API consistent.
+    pub(super) fn unavailable_while_bound(&self, id: &str) -> bool {
+        self.services.bound_document.is_some()
+            && matches!(
+                id,
+                "file.open"
+                    | "file.new"
+                    | "file.newFromTemplate"
+                    | "file.recover"
+                    | "file.close"
+                    | "file.closeDocument"
+                    | "file.autosave"
+                    | "file.encrypt"
+                    | "file.saveAs"
+                    | "file.exportPdf"
+                    | "file.exportPng"
+                    | "ui.quit"
+                    | "ui.discord"
+                    | "ui.checkForUpdates"
+            )
+    }
+
+    fn check_bound_command(&mut self, id: &str, params: &Value) -> Result<(), String> {
+        if self.unavailable_while_bound(id)
+            || (self.services.bound_document.is_some()
+                && ((id == "ui.backstage" && params.get("page").and_then(Value::as_str) == Some("close"))
+                    || (id == "file.save" && params.get("password").is_some_and(|p| !p.is_null()))))
+        {
+            let reason = tl!("This action is unavailable in a hosted document.").to_string();
+            self.status(reason.clone());
+            return Err(reason);
+        }
+        Ok(())
+    }
+
+    /// Confirm the active document still matches the original, even if a command
+    /// elsewhere in the editor has switched to a different file of the same name.
+    fn prepare_bound_save(&mut self, id: &str, name: &str, as_copy: bool) -> Result<(), String> {
+        let Some(bound) = self.services.bound_document else { return Ok(()) };
+        let reason = if bound != self.session.document_id()
+            || id != "file.save"
+            || as_copy
+            || self.session.path.as_ref().and_then(|path| path.to_str()) != Some(name)
+        {
+            tl!("Only Save on the original document is available here.")
+        } else if !self.saves_in_flight.is_empty() {
+            tl!("Wait for the previous save to finish.")
+        } else {
+            // The page API can invoke Save directly, without the UI's draft flush.
+            return panes::flush_comment_drafts(self);
+        };
+        self.status(reason.to_string());
+        Err(reason.to_string())
+    }
+
     fn execute_command(&mut self, id: &str, params: Value, bitmap_if_empty: bool) -> Result<Value, String> {
+        self.check_bound_command(id, &params)?;
         self.clear_command_targets(id);
         if let Some(error) = self.document_required_error(id) {
             return Err(error);
@@ -318,23 +375,7 @@ impl WordApp {
             // `copy` (File › Export, #6131) writes a copy: the document keeps its unsaved changes,
             // its name and its save stamps, as for a PDF.
             let as_copy = self.copy_save(id, &name, &params)?;
-            if let Some(bound) = self.services.bound_document {
-                let reason = if bound != self.session.document_id()
-                    || id != "file.save"
-                    || as_copy
-                    || self.session.path.as_ref().and_then(|path| path.to_str()) != Some(name.as_str())
-                {
-                    Some(tl!("Only Save on the original document is available here."))
-                } else if !self.saves_in_flight.is_empty() {
-                    Some(tl!("Wait for the previous save to finish."))
-                } else {
-                    None
-                };
-                if let Some(reason) = reason {
-                    self.status(reason.to_string());
-                    return Err(reason.to_string());
-                }
-            }
+            self.prepare_bound_save(id, &name, as_copy)?;
             let radio_warning = wordcraft_engine::cmd::file::radio_export_warning(&self.session.doc, &name, &params)?;
             // A save with a password encrypts this and later saves (`file.save`'s `password`).
             if matches!(id, "file.save" | "file.saveAs")

@@ -25,6 +25,14 @@ credentials.
    fails the ticket and keeps unsaved changes for retry. Later typing stays
    dirty even after an earlier save succeeds.
 
+A bound page keeps preferences and added fonts in memory for that visit and
+does not load fonts or settings saved by other visits. The file menu offers
+document information, Save, Print and Options. The host owns switching files
+and sharing. For consistent offline layout, a build may set
+`WORDCRAFT_WEB_FONT_FAMILIES` to a comma-separated list of extra document
+families present in the `CRAFT_FONTS_DIR` manifest. Include their notices in
+the distribution.
+
 Only the original document ID and original name may use the callback.
 Overlapping writes, Save As, exports and alternate documents cannot replace
 the server file. A new page is needed to bind another file. Existing unbound

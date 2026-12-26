@@ -173,6 +173,10 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let ctx = ui.ctx().clone();
     // No document open (#1129): only the pages that open or create one, and Options.
     let has_document = app.has_document();
+    let bound = app.services.bound_document.is_some();
+    if bound && !bound_page(&app.ui.backstage_page) {
+        app.ui.backstage_page = "info".into();
+    }
     if !has_document && !works_without_document(&app.ui.backstage_page) {
         app.ui.backstage_page = "home".into();
     }
@@ -194,10 +198,10 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let page_band = (band - craft::ui::contract::pad_of(&craft::ui::runtime::env::Env::of(ui).tokens, Pad::Page)).max(0.0);
     let choice = MenuChoice::default();
     let current = app.ui.backstage_page.clone();
-    let show_discord = app.ui.show_discord;
+    let show_discord = !bound && app.ui.show_discord;
     // The row starts at the reading start, so the side menu is at the right in a mirrored interface.
     let _ = Row::new().fill().show(ui, |ui, _| {
-        side_menu(ui, band, &current, has_document, show_discord, &choice);
+        side_menu(ui, band, &current, has_document, show_discord, bound, &choice);
         let print = current == "print";
         // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…).
         // The page stands on the window's background (production's `t.ribbon`, #f9f9f9 light), not the white panel,
@@ -292,7 +296,7 @@ fn back_button(ui: &mut Ui) {
 /// The side menu: Back, one button per page (the page buttons are one inspected region, from which
 /// the keytips take their rects), then About and the community link unless the user turned the
 /// community button off, as the title bar's pill does.
-fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_discord: bool, choice: &MenuChoice) {
+fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_discord: bool, bound: bool, choice: &MenuChoice) {
     // At least the side menu's width and as tall as the window, About at its foot (production's 200 pt full-height
     // rail); its rows are the side menu place's (production's 38 pt rows of 14 pt names).
     let _ = Stack::new()
@@ -326,7 +330,7 @@ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_dis
                     |overrides| {
                         overrides.values.set(ControlPlace::SideMenu);
                     },
-                    |ui| page_rows(ui, current, has_document),
+                    |ui| page_rows(ui, current, has_document, bound),
                 );
             });
         });
@@ -353,9 +357,17 @@ fn menu_button(name: &str, icon: IconId) -> Button<'static> {
     Button::new(label(name)).icon(icon).variant(Variant::GHOST).sizing(Sizing::FillWidth).align(HAlign::Start)
 }
 
+/// The host chooses the file and holds the only destination for its saves.
+fn bound_page(page: &str) -> bool {
+    matches!(page, "info" | "save" | "print" | "options")
+}
+
 /// The side menu's page rows, one full-width button per page.
-fn page_rows(ui: &mut Ui, current: &str, has_document: bool) {
+fn page_rows(ui: &mut Ui, current: &str, has_document: bool, bound: bool) {
     for (id, name, icon) in PAGES {
+        if bound && !bound_page(id) {
+            continue;
+        }
         // No document open (#1129): Info, Save, Save As, Print and Export are greyed out.
         let on = has_document || works_without_document(id);
         let _ = menu_button(name, crate::icons::id(icon))
@@ -370,6 +382,10 @@ fn page_rows(ui: &mut Ui, current: &str, has_document: bool) {
 /// Opens a side-menu page, as a click on it (or its keytip) does. Without a document only the
 /// pages that work without one open.
 pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
+    if app.services.bound_document.is_some() && !bound_page(id) {
+        app.ui.backstage_page = "info".into();
+        return;
+    }
     if !app.has_document() && !works_without_document(id) {
         app.ui.backstage_page = "home".into();
         return;
@@ -386,7 +402,7 @@ pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
             if r.is_ok_and(|v| v.get("saved").and_then(serde_json::Value::as_bool) == Some(true) || v.get("downloaded").is_some()) {
                 app.ui.backstage = false;
                 app.canvas.focus_page_after_pass();
-            } else if app.user_origin {
+            } else if app.user_origin && app.services.bound_document.is_none() {
                 app.ui.backstage_page = "saveAs".into();
             }
         }

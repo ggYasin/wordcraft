@@ -227,13 +227,16 @@ pub(super) fn developer(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 }
 
 /// The Help tab.
-pub(super) fn help(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
+pub(super) fn help(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     row.group(RibbonGroup::new("help.help", tl!("Help").to_string(), crate::icons::spec("help")), |ui| {
         Button::command(CommandRef::with_params("ui.dialog", json!({"name": "about"})))
             .label(tl!("Help").to_string())
             .icon(crate::icons::spec("help"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
+        if app.services.bound_document.is_some() {
+            return;
+        }
         Button::command(CommandRef::new("ui.checkForUpdates"))
             .label(tl!("Check for\nUpdates…").to_string())
             .icon(IconId::new("update"))

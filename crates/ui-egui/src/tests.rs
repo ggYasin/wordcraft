@@ -2933,7 +2933,14 @@ fn bound_save_rejects_copies_overlapping_writes_and_other_documents() {
     a.run("text.insert", json!({"text":"more"})).unwrap();
     a.run("file.save", json!({})).unwrap();
     a.settle_saves();
-    a.run("file.new", json!({})).unwrap();
+    for id in ["file.new", "file.open", "file.close", "file.autosave", "file.encrypt"] {
+        assert!(!a.command_enabled(id));
+        assert!(a.run(id, json!({})).is_err());
+        assert!(a.execute(id, json!({})).is_err());
+    }
+    assert!(a.run("ui.backstage", json!({"page": "close"})).is_err());
+    assert!(a.execute("file.save", json!({"password": "unavailable"})).is_err());
+    a.session.set_document(wordcraft_doc::Document::new());
     a.session.path = Some("Document.docx".into());
     assert!(a.run("file.save", json!({})).is_err());
     assert_eq!(got.borrow().len(), 2);

@@ -8,13 +8,19 @@ use wordcraft_ui_egui::prefs::Prefs;
 /// Opens the settings store over the browser's `localStorage`. Changes are written at once on the
 /// next tick: a reload or closed tab never runs exit code.
 #[cfg(target_arch = "wasm32")]
-pub fn open() -> (SharedSettings<Prefs>, craft::settings::LoadReport) {
+pub fn open(bound: bool) -> (SharedSettings<Prefs>, craft::settings::LoadReport) {
     use std::sync::Arc;
     use std::time::Duration;
 
     use craft::settings::{LegacyFile, LocalStorageFiles, Location, OpenOptions, SettingsStore};
     use wordcraft_ui_egui::prefs::legacy_ui_json_slots;
 
+    // A server document can be used on a shared browser. Do not mix its preferences
+    // or recent files with another person's visit or the standalone editor.
+    if bound {
+        let (store, report) = SettingsStore::open(Location::Memory);
+        return (SharedSettings::new(store), report);
+    }
     /// Largest stored value read back (`localStorage` holds about 5 MB per site).
     const MAX_STORED: usize = 4 << 20;
     let options = OpenOptions::new(Location::Dir("wordcraft".into()))

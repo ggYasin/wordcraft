@@ -34,7 +34,7 @@ impl RibbonPainterRelease {
 /// settings; engine commands answer for themselves; the interface commands that depend on state
 /// (Zotero, link text box, crop) say so; every other `ui.*` command is enabled.
 fn gate(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
-    if !app.has_document() && !super::commands::works_without_document(id) {
+    if app.unavailable_while_bound(id) || (!app.has_document() && !super::commands::works_without_document(id)) {
         return (false, None);
     }
     match app.session.registry.get(id) {

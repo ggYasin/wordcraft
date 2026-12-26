@@ -176,7 +176,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
     let mut collapsed = app.ui.ribbon_collapsed;
     let context_open = std::cell::Cell::new(false);
     let out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))
-        .trailing(&ends)
+        .trailing(if app.services.bound_document.is_some() { &ends[..2] } else { &ends })
         .minimised(Bind::bound(&mut collapsed))
         .context_menu(&mut |ui, request, _| {
             context_open.set(true);

@@ -75,7 +75,9 @@ pub fn start() {
                     }
                     let ctx = cc.egui_ctx.clone();
                     // Fonts the user added on an earlier visit (#582); the app notices them arrive.
-                    font_store::load_all(ctx.clone());
+                    if !bound {
+                        font_store::load_all(ctx.clone());
+                    }
 
                     // The clipboard: the browser's paste event feeds it; a late paste (a picture read
                     // asynchronously) arrives through `late_offers`. The pass clock counts frames, so a late
@@ -94,7 +96,7 @@ pub fn start() {
                     let region = wordcraft_ui_egui::i18n::system_region();
 
                     // The stored interface language picks the fonts' script coverage, so the settings open first.
-                    let (settings, report) = crate::prefs::open();
+                    let (settings, report) = crate::prefs::open(bound);
                     if report.has_problems() {
                         log::warn!("preferences: {report:?}");
                     }
@@ -155,12 +157,16 @@ pub fn start() {
                     }
                     if bound {
                         services.bound_document = Some(session.document_id());
+                        services.store_font = None;
+                        services.forget_font = None;
                     }
                     let requests = crate::api::install(ctx.clone());
                     let mut app =
                         WordApp::new(session, services).with_host(host).with_settings(settings.clone()).with_control(ControlChannel::new(requests));
                     app.autosave = false;
-                    app.tell_about_font_downloads();
+                    if !bound {
+                        app.tell_about_font_downloads();
+                    }
                     // The first blank document, like every other: the Normal template's formatting
                     // (#4237), on the paper of the region chosen in File › Options, else the
                     // browser's (#838).
