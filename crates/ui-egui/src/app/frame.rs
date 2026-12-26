@@ -66,7 +66,11 @@ impl WordApp {
     /// Tell the host whether the document has unsaved changes ([`Services::on_dirty`]).
     pub(super) fn report_dirty(&self) {
         if let Some(f) = &self.services.on_dirty {
-            f(self.session.dirty || panes::has_comment_drafts(self));
+            if let Some(id) = self.services.bound_document {
+                f(self.document_unsaved_by_id(id) || self.document_has_comment_drafts(id));
+            } else {
+                f(self.session.dirty || panes::has_comment_drafts(self));
+            }
         }
     }
 

@@ -318,6 +318,23 @@ impl WordApp {
             // `copy` (File › Export, #6131) writes a copy: the document keeps its unsaved changes,
             // its name and its save stamps, as for a PDF.
             let as_copy = self.copy_save(id, &name, &params)?;
+            if let Some(bound) = self.services.bound_document {
+                let reason = if bound != self.session.document_id()
+                    || id != "file.save"
+                    || as_copy
+                    || self.session.path.as_ref().and_then(|path| path.to_str()) != Some(name.as_str())
+                {
+                    Some(tl!("Only Save on the original document is available here."))
+                } else if !self.saves_in_flight.is_empty() {
+                    Some(tl!("Wait for the previous save to finish."))
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    self.status(reason.to_string());
+                    return Err(reason.to_string());
+                }
+            }
             let radio_warning = wordcraft_engine::cmd::file::radio_export_warning(&self.session.doc, &name, &params)?;
             // A save with a password encrypts this and later saves (`file.save`'s `password`).
             if matches!(id, "file.save" | "file.saveAs")

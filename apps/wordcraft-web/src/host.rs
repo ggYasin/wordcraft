@@ -1,3 +1,6 @@
+//! A page with `data-bound-docx` uses the confirmed single-document contract in
+//! `docs/bound-docx.md` instead of open/save events. Other hosts retain the original protocol.
+//!
 //! Host modes: a page that runs WordCraft (as an `<iframe>`, or in its own document) opens
 //! documents in it and stores what it saves instead of the browser downloading. The messages and
 //! the two transports are `craft-web-host`'s (storytold/craft-libs), the same contract as the
@@ -37,6 +40,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
+use wasm_bindgen::JsCast as _;
 
 use craft::host::{FileError, Files, PendingPick, PickId, PickRequest, Picked, WriteIntent};
 use craft::platform::browser_files::BrowserFiles;
@@ -48,7 +52,7 @@ use wordcraft_ui_egui::{Services, WordApp};
 const APP: &str = "wordcraft";
 
 /// The name a document gets when the host sent none (the crate says `document` for a blank name).
-const DEFAULT_NAME: &str = "Document.docx";
+pub const DEFAULT_NAME: &str = "Document.docx";
 
 /// The largest document taken from the host page, refused before it is copied.
 const MAX_OPEN_BYTES: u64 = 512 << 20;
@@ -65,6 +69,7 @@ thread_local! {
 #[derive(Clone)]
 pub struct Bridge {
     host: Rc<Host>,
+    bound: Option<web_sys::HtmlCanvasElement>,
 }
 
 impl Bridge {
@@ -72,13 +77,40 @@ impl Bridge {
     /// `data-host="page"` on the canvas, an unframed `?host=parent` page (it stays the normal app
     /// with downloads), or a parent on another origin.
     pub fn detect(canvas: &web_sys::HtmlCanvasElement) -> Option<Self> {
-        Some(Self { host: Rc::new(Host::connect(APP, canvas)?) })
+        let host = Host::connect(APP, canvas)?;
+        let bound = canvas.has_attribute("data-bound-docx").then(|| canvas.clone());
+        Some(Self { host: Rc::new(host), bound })
+    }
+
+    /// The page sets both properties before starting the module. Never start a blank
+    /// editable document if the server file is missing, invalid, or cannot be saved.
+    pub fn bound_input(&self) -> Result<Option<wordcraft_doc::Document>, String> {
+        let Some(canvas) = &self.bound else { return Ok(None) };
+        let invalid = || "Invalid bound document".to_string();
+        let read = |key: &str| js_sys::Reflect::get(canvas, &key.into()).map_err(|_| invalid());
+        if !read("saveDocx")?.is_function() {
+            return Err(invalid());
+        }
+        let data = read("docx")?.dyn_into::<js_sys::Uint8Array>().map_err(|_| invalid())?;
+        if data.length() as u64 > MAX_OPEN_BYTES || data.length() < 4 || data.get_index(0) != b'P' || data.get_index(1) != b'K' {
+            return Err(invalid());
+        }
+        let doc = wordcraft_engine::io::open_bytes(DEFAULT_NAME, &data.to_vec()).map_err(|_| invalid())?;
+        Ok(Some(doc))
+    }
+
+    fn save_bound(&self, bytes: &[u8]) -> Option<js_sys::Promise> {
+        let canvas = self.bound.as_ref()?;
+        let save = js_sys::Reflect::get(canvas, &"saveDocx".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+        save.call1(canvas, &js_sys::Uint8Array::from(bytes)).ok()?.dyn_into().ok()
     }
 
     /// Report unsaved changes to the host page, hear the files it sends, and let [`HostedFiles`]
     /// hand it the saves.
     pub fn connect(&self, services: &mut Services, intake: IntakeSender) {
-        self.listen(intake);
+        if self.bound.is_none() {
+            self.listen(intake);
+        }
         BRIDGE.with(|b| *b.borrow_mut() = Some(self.clone()));
         // The crate does not repeat a state it already reported.
         let host = self.host.clone();
@@ -136,17 +168,18 @@ fn deliver_open(intake: &IntakeSender, name: &str, data: &FileData) {
 }
 
 /// The files of a hosted page: reads go to the browser's files, but a save goes to the host page,
-/// which stores it, so it answers at once.
+/// which may require confirmation before the ticket settles.
 pub struct HostedFiles {
     inner: Arc<BrowserFiles>,
     /// Save answers by the id the inner files issued for them.
-    answers: Mutex<HashMap<u64, Picked>>,
+    answers: Arc<Mutex<HashMap<u64, Picked>>>,
+    confirmed: Option<egui::Context>,
 }
 
 impl HostedFiles {
     /// Hosted files over the browser's.
-    pub fn new(inner: Arc<BrowserFiles>) -> Self {
-        Self { inner, answers: Mutex::new(HashMap::new()) }
+    pub fn new(inner: Arc<BrowserFiles>, confirmed: Option<egui::Context>) -> Self {
+        Self { inner, confirmed, answers: Arc::default() }
     }
 }
 
@@ -186,6 +219,25 @@ impl Files for HostedFiles {
 
     fn save(&self, request: PickRequest, bytes: Vec<u8>) -> PickId {
         let name = request.file_name.clone().unwrap_or_else(|| DEFAULT_NAME.to_string());
+        // A bound save stays on the regular pending-ticket path until the page confirms it.
+        // Never send a template, embedded object or export to the server document.
+        if let Some(ctx) = self.confirmed.clone() {
+            let id = self.inner.pick(PickRequest::folder("bound-save"));
+            self.inner.forget(id);
+            let answers = self.answers.clone();
+            let valid = request.purpose == "document" && !request.save_as && name == DEFAULT_NAME;
+            let promise = if valid { BRIDGE.with(|cell| cell.borrow().as_ref()?.save_bound(&bytes)) } else { None };
+            wasm_bindgen_futures::spawn_local(async move {
+                let saved = match promise {
+                    Some(p) => wasm_bindgen_futures::JsFuture::from(p).await.is_ok_and(|v| v.as_bool() == Some(true)),
+                    None => false,
+                };
+                let result = if saved { Picked::Downloaded(name) } else { Picked::Failed("Save was not confirmed".into()) };
+                answers.lock().unwrap_or_else(|e| e.into_inner()).insert(id.0, result);
+                ctx.request_repaint();
+            });
+            return id;
+        }
         let sent = BRIDGE.with(|b| match b.borrow().as_ref() {
             Some(bridge) => bridge.post_save(&name, &bytes, request.save_as),
             None => Err("no host page".to_string()),

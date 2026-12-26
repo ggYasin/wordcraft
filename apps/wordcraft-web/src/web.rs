@@ -44,6 +44,19 @@ pub fn start() {
         // in instead: it runs WordCraft in its own document and talks over DOM `CustomEvent`s
         // on the canvas (`host`). The host guards leaving the page, so this one doesn't.
         let bridge = crate::host::Bridge::detect(&canvas);
+        if canvas.has_attribute("data-bound-docx") && bridge.is_none() {
+            return;
+        }
+        let input = match bridge.as_ref().map(crate::host::Bridge::bound_input).transpose() {
+            Ok(input) => input.flatten(),
+            Err(error) => {
+                if let Some(bridge) = &bridge {
+                    bridge.post_failed(&error);
+                }
+                return;
+            }
+        };
+        let bound = input.is_some();
         let app_bridge = bridge.clone();
         let dirty = Rc::new(Cell::new(false));
         let mut options = eframe::WebOptions::default();
@@ -101,8 +114,11 @@ pub fn start() {
                     {
                         log::error!("no unsaved-changes guard: {e}");
                     }
-                    let files: Arc<dyn Files> =
-                        if app_bridge.is_some() { Arc::new(crate::host::HostedFiles::new(browser.clone())) } else { browser.clone() };
+                    let files: Arc<dyn Files> = if app_bridge.is_some() {
+                        Arc::new(crate::host::HostedFiles::new(browser.clone(), bound.then(|| ctx.clone())))
+                    } else {
+                        browser.clone()
+                    };
 
                     let host = Arc::new(
                         Host::builder(wordcraft_ui_egui::APP)
@@ -118,14 +134,27 @@ pub fn start() {
                     // In host mode the parent sends the document to edit; no sample meanwhile.
                     let sample = app_bridge.is_none() && query().contains("sample");
                     // A blank document is made below, once the preferences and the Normal template are in.
-                    let doc = if sample { wordcraft_engine::sample::sample_document() } else { wordcraft_engine::doc::Document::new() };
+                    let doc = if let Some(doc) = input {
+                        doc
+                    } else if sample {
+                        wordcraft_engine::sample::sample_document()
+                    } else {
+                        wordcraft_engine::doc::Document::new()
+                    };
                     let mut session = Session::new(doc);
                     session.system_region = region;
-                    session.normal_store = Some(std::sync::Arc::new(NormalStore));
+                    if bound {
+                        session.path = Some(crate::host::DEFAULT_NAME.into());
+                    } else {
+                        session.normal_store = Some(std::sync::Arc::new(NormalStore));
+                    }
                     let messages = Rc::new(RefCell::new(Vec::new()));
                     let mut services = services(&host, ctx.clone(), dirty, messages.clone(), intake);
                     if let Some(bridge) = &app_bridge {
                         bridge.connect(&mut services, sender.clone());
+                    }
+                    if bound {
+                        services.bound_document = Some(session.document_id());
                     }
                     let requests = crate::api::install(ctx.clone());
                     let mut app =
@@ -135,12 +164,12 @@ pub fn start() {
                     // The first blank document, like every other: the Normal template's formatting
                     // (#4237), on the paper of the region chosen in File › Options, else the
                     // browser's (#838).
-                    if !sample {
+                    if !sample && !bound {
                         let doc = app.session.normal_document();
                         app.session.set_document(doc);
                     }
                     // No document to show: start on File › Home, as the desktop app does (#766).
-                    if !sample {
+                    if !sample && !bound {
                         app.start_screen();
                     }
                     // The host's name for the user signs this visit's work, but isn't stored as the

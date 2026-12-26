@@ -2918,6 +2918,40 @@ fn host_open(a: &mut WordApp, name: &str) {
     assert!(a.session.dirty);
 }
 
+#[test]
+fn bound_save_rejects_copies_overlapping_writes_and_other_documents() {
+    let (mut a, got) = host_app(false);
+    host_open(&mut a, "Document.docx");
+    a.services.bound_document = Some(a.session.document_id());
+    for (id, args) in [("file.saveAs", json!({"path":"Document.docx"})), ("file.save", json!({"path":"other.docx"})), ("file.exportPdf", json!({}))] {
+        assert!(a.run(id, args).is_err());
+    }
+    assert!(a.session.dirty);
+    a.run("file.save", json!({})).unwrap();
+    assert!(a.run("file.save", json!({})).is_err());
+    a.settle_saves();
+    a.run("text.insert", json!({"text":"more"})).unwrap();
+    a.run("file.save", json!({})).unwrap();
+    a.settle_saves();
+    a.run("file.new", json!({})).unwrap();
+    a.session.path = Some("Document.docx".into());
+    assert!(a.run("file.save", json!({})).is_err());
+    assert_eq!(got.borrow().len(), 2);
+}
+
+#[test]
+fn bound_save_failure_keeps_the_leave_guard_and_allows_retry() {
+    let (mut a, _) = host_app(true);
+    host_open(&mut a, "Document.docx");
+    let id = a.session.document_id();
+    a.services.bound_document = Some(id);
+    a.run("file.save", json!({})).unwrap();
+    assert!(a.document_unsaved_by_id(id));
+    a.settle_saves();
+    assert!(a.session.dirty);
+    assert!(a.run("file.save", json!({})).is_ok());
+}
+
 /// Save hands the opened file back under its own name and format; Save As says so and
 /// becomes the file the next Save writes.
 #[test]

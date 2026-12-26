@@ -1,0 +1,33 @@
+# Editing a bound DOCX
+
+A hosting page can open a single DOCX and confirm each save after storage.
+The page owns authentication, version checks, error messages and the leave
+guard. The editor receives bytes and a function. It never needs a URL or
+credentials.
+
+1. Build `wordcraft-web` for `wasm32-unknown-unknown` with the locked dependencies.
+   Run the matching `wasm-bindgen --target web` on the resulting module and serve
+   the JavaScript and WASM together.
+2. Before calling the generated module’s default initializer, create a canvas
+   with `id="wordcraft_canvas" data-host="page" data-bound-docx` and set
+   `canvas.docx` to a nonempty `Uint8Array` containing an authorized DOCX.
+   Supply `canvas.saveDocx(bytes: Uint8Array): Promise<boolean>`.
+   Keep the callback installed for the page lifetime.
+3. Listen on the canvas for `wordcraft:ready` (the supplied document has opened),
+   `wordcraft:failed` (startup or import failed), and `wordcraft:dirty`
+   (`event.detail.dirty`, including a pending save). Release the input array on
+   ready or failure. Warn before leaving while dirty.
+4. Save from the editor, with the keyboard shortcut, or with
+   `window.wordcraft.execute("file.save", {})`. Command completion only
+   acknowledges queuing. The page must resolve the callback to literal `true`
+   only after the server confirms the write. Use a bounded request timeout
+   and report failures in the page. A rejection, throw or any other result
+   fails the ticket and keeps unsaved changes for retry. Later typing stays
+   dirty even after an earlier save succeeds.
+
+Only the original document ID and original name may use the callback.
+Overlapping writes, Save As, exports and alternate documents cannot replace
+the server file. A new page is needed to bind another file. Existing unbound
+page hosts, iframe hosts and standalone downloads keep their original protocol.
+Use trusted page scripts and check the server’s read and write authority on
+every request. A document name alone never selects the destination.
