@@ -325,6 +325,21 @@ impl WordApp {
         Err(reason.to_string())
     }
 
+    fn restore_retry_time(&mut self, generated_creation: bool) {
+        // Re-serialize the current document on every attempt. Only the
+        // automatic clock reading belongs to the original save.
+        if let Some(retry) = &self.bound_retry
+            && self.services.bound_document == Some(retry.document)
+            && retry.state == crate::save_state(&self.session)
+        {
+            let core = &mut self.session.doc.core;
+            core.modified.clone_from(&retry.modified);
+            if generated_creation {
+                core.created.clone_from(&retry.modified);
+            }
+        }
+    }
+
     fn execute_command(&mut self, id: &str, params: Value, bitmap_if_empty: bool) -> Result<Value, String> {
         self.check_bound_command(id, &params)?;
         self.clear_command_targets(id);
@@ -419,6 +434,7 @@ impl WordApp {
             // A copy carries fresh stamps too, but the document's own are put back after.
             if matches!(id, "file.save" | "file.saveAs") {
                 self.session.stamp_save();
+                self.restore_retry_time(before_stamp.2.is_empty());
             }
             // Word documents are encrypted with the document's password, if it has one.
             let password =

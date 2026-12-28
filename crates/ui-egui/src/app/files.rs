@@ -458,6 +458,9 @@ impl WordApp {
                 && (save.rev == now || !covered.contains(&now))
                 && let Some(undo) = save.undo_stamp.take()
             {
+                if self.services.bound_document == Some(current) && save.rev == now {
+                    self.bound_retry = Some(crate::BoundRetry { document: current, state: now, modified: self.session.doc.core.modified.clone() });
+                }
                 undo(&mut self.session);
                 // Text typed in Markdown Source since sets `dirty` without a new revision: it isn't saved.
                 self.session.dirty = save.dirty_before || source_pending(&self.session) || save.rev != now;
@@ -465,6 +468,9 @@ impl WordApp {
             }
             // A download the browser accepted is a finished save too: the page holds no file of it.
             if matches!(picked, Picked::Paths(_) | Picked::Saved { .. } | Picked::Downloaded(_)) {
+                if self.services.bound_document == Some(save.document) {
+                    self.bound_retry = None;
+                }
                 log::info!("saved {} through the save picker", save.name);
                 // The text is in a file now: a later save of the same text that fails leaves it saved.
                 if save.marked_saved {

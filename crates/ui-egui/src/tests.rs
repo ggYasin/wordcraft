@@ -2977,6 +2977,35 @@ fn bound_save_failure_keeps_the_leave_guard_and_allows_retry() {
     assert!(a.run("file.save", json!({})).is_ok());
 }
 
+#[test]
+fn bound_save_reuses_only_an_unchanged_unconfirmed_time() {
+    for edit in [false, true] {
+        let (mut a, host) = host_app(true);
+        host_open(&mut a, "Document.docx");
+        a.services.bound_document = Some(a.session.document_id());
+        a.session.doc.core.created.clear();
+        a.run("file.save", json!({})).unwrap();
+        let initial = a.session.doc.core.modified.clone();
+        a.settle_saves();
+        assert!(a.session.doc.core.created.is_empty());
+        // Model the first save having happened earlier, independent of clock precision.
+        let retry = a.bound_retry.as_mut().unwrap();
+        assert_eq!(retry.modified, initial);
+        let earlier = if initial.starts_with("2001") { "2000-01-01T00:00:00Z" } else { "2001-01-01T00:00:00Z" };
+        retry.modified = earlier.into();
+        if edit {
+            a.run("text.insert", json!({"text":"later"})).unwrap();
+        }
+        host.0.queue(Picked::Saved { path: "Document.docx".into(), file_type: None });
+        a.run("file.save", json!({})).unwrap();
+        assert_eq!(a.session.doc.core.modified == earlier, !edit);
+        assert_eq!(a.session.doc.core.created, a.session.doc.core.modified);
+        a.settle_saves();
+        assert!(a.bound_retry.is_none());
+        assert!(!a.document_unsaved_by_id(a.session.document_id()));
+    }
+}
+
 /// Save hands the opened file back under its own name and format; Save As says so and
 /// becomes the file the next Save writes.
 #[test]

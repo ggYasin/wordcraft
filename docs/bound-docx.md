@@ -25,6 +25,13 @@ credentials.
    fails the ticket and keeps unsaved changes for retry. Later typing stays
    dirty even after an earlier save succeeds.
 
+If a reply is lost, retrying the same document revision reuses the first
+attempt's modification time, including the creation time when generated
+together. Each attempt serializes the live document again. A new edit or
+a successful delivery ends timestamp reuse. A host must still verify the
+server version and the entire previous upload before retrying against an
+advanced version.
+
 A bound page keeps preferences and added fonts in memory for that visit and
 does not load fonts or settings saved by other visits. The file menu offers
 document information, Save, Print and Options. The host owns switching files

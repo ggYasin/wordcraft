@@ -200,6 +200,7 @@ impl WordApp {
             ctx: _,
             read_aloud_error: _,
             saves_in_flight: _,
+            bound_retry: _,
             recovery_seen: _,
             no_document: _,
             windows: _,

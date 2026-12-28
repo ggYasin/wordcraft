@@ -140,6 +140,14 @@ fn save_state(s: &Session) -> SaveState {
     (s.rev(), s.password_rev())
 }
 
+/// A bound host can lose a reply after accepting the file. Reusing the clock
+/// reading on retry prevents an unchanged save producing another file version.
+struct BoundRetry {
+    document: u64,
+    state: SaveState,
+    modified: String,
+}
+
 /// A save the browser's picker hasn't finished.
 struct SaveInFlight {
     ticket: craft::host::PickId,
@@ -579,6 +587,8 @@ pub struct WordApp {
     read_from: Option<std::path::PathBuf>,
     /// Web: saves the browser's picker hasn't finished yet (#1315).
     saves_in_flight: Vec<SaveInFlight>,
+    /// Only the time of a failed delivery, never a copy of the user's document.
+    bound_retry: Option<BoundRetry>,
     /// The Save Changes prompt this window is running and the command it holds back.
     pub(crate) closing: Option<app::Closing>,
     /// The file dialog the host is showing, and what its answer is for ([`file_dialogs`]).
